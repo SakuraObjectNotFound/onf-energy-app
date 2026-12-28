@@ -1,0 +1,19 @@
+<!--
+  SPDX-FileCopyrightText: 2026 object not found
+  SPDX-License-Identifier: MIT
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.onfenergy.rounds" android:versionCode="1" android:versionName="0.1.0">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:label="ONF 储能巡站" android:icon="@mipmap/onf"
+               android:usesCleartextTraffic="false" android:allowBackup="false"
+               android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name=".RoundsActivity" android:exported="true"
+              android:windowSoftInputMode="adjustResize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

@@ -1,0 +1,12 @@
+<!--
+  SPDX-FileCopyrightText: 2026 object not found
+  SPDX-License-Identifier: MIT
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
+  <group android:pivotX="64" android:pivotY="64" android:scaleX="0.54" android:scaleY="0.54">
+    <path android:fillColor="#F2FFF9" android:pathData="M67 16.1A48 48 0 1 0 112 64H98A34 34 0 1 1 63 30Z"/>
+    <path android:fillColor="#6bf3cd" android:pathData="M40 82L51 44H63L72 63L82 29H97L81 84H69L59 64L54 82Z"/>
+    <path android:fillColor="#FFCC55" android:pathData="M76 16H116L108 30H72ZM78.5 41H105L97 55H74.5Z"/>
+  </group>
+</vector>
