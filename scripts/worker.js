@@ -21,7 +21,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const req = event.request
   const url = new URL(req.url)
-  if (req.method !== 'GET' || req.headers.has('Authorization') || url.origin !== location.origin || (url.search && !(url.pathname === root && url.search === '?duty=4'))) return
+  if (req.method !== 'GET' || req.headers.has('Authorization') || url.origin !== location.origin || (url.search && !(url.pathname === root && url.search === '?duty=5'))) return
   const path = url.pathname === root ? root + 'index.html' : url.pathname
   if (assets.includes(path)) {
     event.respondWith(caches.open(cacheName).then(store => store.match(path)).then(hit => hit || fetch(req)))

@@ -25,6 +25,7 @@ import { example } from './example'
 import { activeAlarm, alarmBook, durationText, latestStorage, sampleWarning, stationClock } from './inspection'
 
 const about = ref<InstanceType<typeof AboutProject>>()
+const reconnectAs=ref<'a'|'b'|''>('')
 const profile=ref<'a'|'b'>(sessionStorage.getItem('onf:profile')==='b'?'b':'a')
 function switchProfile(e:Event){
  const el=e.target as HTMLSelectElement
@@ -201,7 +202,12 @@ function disconnect() {
   if (!canDiscard()) return false
   try{for(const k of Object.keys(localStorage))if(k.startsWith('onf:pack:'))localStorage.removeItem(k)}catch{}
   reset()
-  if (!native) history.replaceState(null, '', location.pathname + location.search)
+  if (!native) {
+    sessionStorage.removeItem('onf:profile')
+    sessionStorage.setItem('onf:disconnected','1')
+    profile.value='a'
+    history.replaceState(null, '', location.pathname + location.search)
+  }
   tab.value = 0
   return true
 }
@@ -211,6 +217,7 @@ function localExample() {
   data.value = example()
 }
 function setup() {
+  reconnectAs.value=''
   address.value = client?.origin && client.origin !== location.origin ? client.origin : ''
   token.value = ''
   clearCandidate()
@@ -240,7 +247,10 @@ async function begin() {
     if (controller.signal.aborted || !settings.value?.open) return
     const retain = sameSource && !!actor && actor === identity(result.account)
     if (!retain && !canDiscard()) return
+    const chosen=!client&&dutyAvailable&&candidate.origin===location.origin&&result.account.demo?reconnectAs.value:''
     reset(retain)
+    if(chosen){profile.value=chosen;sessionStorage.setItem('onf:profile',chosen)}
+    sessionStorage.removeItem('onf:disconnected')
     client = candidate
     if (!sameSource) tab.value = 0
     actor = identity(result.account)
@@ -637,7 +647,7 @@ onUnmounted(() => {
   document.removeEventListener('offline-unavailable', unavailable)
 })
 if (native) localExample()
-else {
+else if (sessionStorage.getItem('onf:disconnected')!=='1') {
   try {
     client = connect('', '')
     void refresh()
@@ -929,6 +939,11 @@ else {
         </label>
         <p role="alert" class="time-warning">{{ connectError }}</p>
       </div>
+      <label v-if="!data&&dutyAvailable&&!address" class="choose">重新选择巡站身份
+        <select v-model="reconnectAs" required :disabled="connecting">
+          <option disabled value="">请选择演示身份</option><option value="a">巡站 A</option><option value="b">巡站 B</option>
+        </select>
+      </label>
       <button class="solid" :disabled="connecting || (candidateStations.length > 0 && !candidateId)">{{ connecting ? '正在核对连接…' : '连接服务' }}</button>
       <button type="button" class="outline" @click="localExample">切换至离线样例（只读）</button>
       <button type="button" v-if="client" class="link" @click="disconnect">断开并清除会话</button>
@@ -989,5 +1004,15 @@ else {
  :global(body:has(.compactAI) #app>header){padding-block:2px}
  :global(body:has(.compactAI) nav button){min-height:46px;display:flex;align-items:center;justify-content:center;gap:5px;padding:4px}
  .compactAI{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}.compactAI .station{min-width:0;flex:1}.compactAI .sync{display:none}.compactAI .onf-person{max-width:36%}
+}
+@media(max-width:319px){
+ .compactAI .station-name h1{font-size:15px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:100%;display:block}
+ .compactAI .station,.compactAI .site-name,.compactAI .station-name{min-width:0}
+ .compactAI .station{gap:3px}
+}
+@media(max-width:259px){
+ .compactAI{flex-wrap:wrap}
+ .compactAI .station{flex-basis:100%}
+ .compactAI .onf-person{max-width:100%}
 }
 </style>
