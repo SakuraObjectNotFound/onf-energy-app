@@ -5,6 +5,12 @@
 
 <script setup lang="ts">
 import AboutProject from './AboutProject.vue'
+import StationNews from './shift/StationNews.vue'
+import OfflinePack from './shift/OfflinePack.vue'
+import ShiftDesk from './shift/ShiftDesk.vue'
+import {clearQuestions,mask} from './shift/planner'
+import { Sparkles } from 'lucide-vue-next'
+import type { Jump } from './shift/analysis'
 import { author, license } from '../package.json'
 
 const markUrl = document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href
@@ -19,8 +25,17 @@ import { example } from './example'
 import { activeAlarm, alarmBook, durationText, latestStorage, sampleWarning, stationClock } from './inspection'
 
 const about = ref<InstanceType<typeof AboutProject>>()
+const profile=ref<'a'|'b'>(sessionStorage.getItem('onf:profile')==='b'?'b':'a')
+function switchProfile(e:Event){
+ const el=e.target as HTMLSelectElement
+ if(shiftDesk.value?.editing()||!canDiscard()||!confirm('切换巡站演示身份？未保存的个人草稿会清除。')){el.value=profile.value;return}
+ forgetSession()
+ profile.value=el.value==='b'?'b':'a'
+ sessionStorage.setItem('onf:profile',profile.value)
+}
+const shiftDesk=ref<InstanceType<typeof ShiftDesk>>()
 const tabs = [
-  { name: '巡站', icon: Gauge }, { name: '告警', icon: Bell }, { name: '交易', icon: ClipboardList }
+  { name: '巡站', icon: Gauge }, { name: '告警', icon: Bell }, { name: '交易', icon: ClipboardList }, { name: 'AI 巡站', icon: Sparkles }
 ]
 const initial = stationRoute(location.hash)
 // 当前会话按站记住选中的交割日，刷新时从已核验站号的链接恢复。
@@ -32,7 +47,8 @@ const billTime = ref<number>()
 const book = alarmBook()
 const pageCount = ref(1)
 if (initial.station && initial.date) daysByStation.set(initial.station, initial.date)
-const tab = ref(initial.tab)
+const dutyAvailable=!!document.querySelector('meta[name="onf-duty"]')
+const tab = ref(new URLSearchParams(location.hash.slice(1)).has('tab') ? (!dutyAvailable&&initial.tab===3?0:initial.tab) : dutyAvailable?3:0)
 const data = shallowRef<Inspection>()
 const offline = ref(false)
 const pending = ref(false)
@@ -148,6 +164,7 @@ function fields(s: Sample) {
   ].filter(([, value]) => value != null).map(([k, v, unit]) => k + ' ' + fmt(v as number, 6) + ' ' + unit)
 }
 function forgetSession() {
+  clearQuestions()
   daysByStation.clear()
   draftNotes.clear()
   bills.clear()
@@ -182,6 +199,7 @@ function canDiscard() {
 }
 function disconnect() {
   if (!canDiscard()) return false
+  try{for(const k of Object.keys(localStorage))if(k.startsWith('onf:pack:'))localStorage.removeItem(k)}catch{}
   reset()
   if (!native) history.replaceState(null, '', location.pathname + location.search)
   tab.value = 0
@@ -269,7 +287,7 @@ function synced() {
 }
 function onHashChange() {
   if (native || client?.origin !== location.origin) return
-  if (sending.value || ackDialog.value?.open || (stale.value && data.value)) {
+  if (sending.value || ackDialog.value?.open || shiftDesk.value?.editing() || (stale.value && data.value)) {
     syncHash()
     return
   }
@@ -278,7 +296,7 @@ function onHashChange() {
   ackDialog.value?.close()
   stationInfo.value?.close()
   settings.value?.close()
-  tab.value = route.tab
+  tab.value = !dutyAvailable&&route.tab===3?0:route.tab
   target.value = route.station
   void refresh(route.station)
 }
@@ -463,6 +481,18 @@ async function refresh(station = target.value,
     }
   }
 }
+const isLocalDemo = () => dutyAvailable && !!data.value?.account.demo && !offline.value && client?.origin === location.origin
+function fromShift(q:Jump) {
+  if(!data.value||pending.value||sending.value||stale.value)return
+  if(q.tool==='switch'&&q.site){void refresh(q.site);return}
+  if(q.tool==='ack'){
+    const a=data.value.alerts.find(x=>x.id===q.alert&&x.deviceCode===q.code)
+    if(a&&mayAck(data.value.account.role,offline.value,a.ackMs)){ask(a);return}
+    tab.value=1;changePage(1,'pending');return
+  }
+  if(q.tool==='market'&&q.day)daysByStation.set(data.value.station.id,q.day)
+  tab.value=q.tool==='market'?2:q.tool==='incidents'?1:0
+}
 function selectStation(e: Event) {
   if (data.value && stale.value) return
   void refresh(Number((e.target as HTMLSelectElement).value))
@@ -528,12 +558,14 @@ function closeDraft(discard: boolean) {
 function discardSaved() {
   if (window.confirm('删除这份本地草稿？已提交的处置记录不受影响。')) closeDraft(true)
 }
+const originLabel=computed(()=>isLocalDemo()?'〔手机巡站 '+profile.value.toUpperCase()+' · 演示〕':'')
+const safeNote=computed(()=>validNote(note.value)&&note.value.length+originLabel.value.length<=300&&mask(note.value)===note.value)
 function acknowledge() {
   const item = record.value
   const d = data.value
   if (!d || !item || draftOnly.value || pending.value || sending.value || offline.value || ackWarning.value ||
-      closingDraft.value || !checked.value || !validNote(note.value)) return
-  void refresh(d.station.id, { item, note: note.value })
+      closingDraft.value || !checked.value || !safeNote.value) return
+  void refresh(d.station.id, { item, note: originLabel.value+note.value })
 }
 function clearAck() {
   record.value = inspected.value = undefined
@@ -625,8 +657,8 @@ else {
     <button class="icon" aria-label="连接设置" @click="setup" :disabled="pending"><Settings2/></button>
   </header>
   <main v-if="data && selectedStation" class="inspection">
-    <div class="panels">
-    <div class="station-panel">
+    <div class="panels" :class="{'shift-panels':tab===3}">
+    <div class="station-panel" :class="{compactAI:tab===3}">
     <div class="station">
       <div class="site-name">
         <div class="station-name">
@@ -649,6 +681,12 @@ else {
       <small v-if="!pending && lastSync">
         <span v-if="replay">固定回放 2026-08-21 · </span>上次同步 <time :title="when(lastSync)">{{ when(lastSync).slice(11, 19) }}</time>
       </small>
+    </div>
+    <div v-if="isLocalDemo()" class="onf-person">
+      <select :value="profile" aria-label="切换巡站演示身份" :disabled="stale||pending||sending" @change="switchProfile">
+       <option value="a">巡站 A · 演示</option><option value="b">巡站 B · 演示</option>
+      </select>
+      <StationNews v-if="tab!==3" :site="data.station.id" :actor="profile" :offline="stale||pending" @enter="tab=3"/>
     </div>
     <p v-if="!pending && clock.fallback" role="alert" class="time-warning">
       当前设备无法识别站点时区{{ data.station.zone ? ' ' + data.station.zone : '' }}，以下时刻均以 UTC 显示。交割日不变。
@@ -692,7 +730,7 @@ else {
       </button>
     </template>
     <p v-else-if="tab === 1" class="alarm-count"><b>{{ activeCount }} 条未恢复</b> · {{ pendingCount }} 条待确认</p>
-    <section v-else-if="trade && !marketPending && !marketError" class="bill-summary">
+    <section v-else-if="tab===2 && trade && !marketPending && !marketError" class="bill-summary">
       <div class="line">
         <b>交割日</b>
         <select :value="data.date" aria-label="选择交割日" :disabled="pending || offline || stale"
@@ -708,6 +746,7 @@ else {
       <p v-if="stale && billTime" class="bill-stamp">只读快照 · 账单同步于 {{ when(billTime) }}</p>
     </section>
     </div>
+    <ShiftDesk v-if="tab===3 && data.station.id===selectedStation.id" ref="shiftDesk" :key="'patrol'+profile+data.station.id" :profile="profile" mobile :site="data.station" :sites="data.stations" :actor="data.account" :offline="stale||offline" :busy="pending||sending" :sync="String(lastSync)" :local="isLocalDemo()" @jump="fromShift" @refresh="reload"/>
     <section v-if="!pending && tab === 0" class="detail-panel">
       <h2>设备快照 <small>{{ devices.length }} 台{{ offline ? '' : ' · 手动刷新' }}</small></h2>
       <div class="list">
@@ -786,7 +825,7 @@ else {
       </div>
     </section>
 
-    <section v-else-if="!pending" class="detail-panel">
+    <section v-else-if="!pending && tab===2" class="detail-panel">
       <h2>模拟交易 <small>只读</small></h2>
       <form v-if="!offline && !stale && (data.recentOnly || (!trade && !marketPending && !marketError))" class="day-search" @submit.prevent="readMarket(dayInput)">
         <small v-if="data.recentOnly">列表仅含最近 100 个交割日，更早账单可按日期查。</small>
@@ -851,14 +890,15 @@ else {
         </select>
       </label>
       <button v-else-if="client" class="solid" @click="refresh()">重新连接</button>
+      <OfflinePack v-if="!native" :actor="profile" :key="profile"/>
       <button class="outline" @click="setup">配置服务</button>
       <button class="link" @click="localExample">查看离线样例（只读）</button>
     </template>
   </main>
 
-  <nav v-if="data" aria-label="主导航">
-    <button v-for="(item, i) in tabs" :key="item.name" @click="tab=i" :aria-current="tab===i ? 'page' : undefined">
-      <component :is="item.icon" :size="22"/>{{ item.name }}
+  <nav v-if="data" aria-label="主导航" :style="!dutyAvailable?{gridTemplateColumns:'repeat(3,1fr)'}:undefined">
+    <button v-for="i in dutyAvailable?[3,0,1,2]:[0,1,2]" :key="i" @click="tab=i" :aria-current="tab===i ? 'page' : undefined">
+      <component :is="tabs[i].icon" :size="22"/>{{ tabs[i].name }}
     </button>
   </nav>
 
@@ -919,22 +959,35 @@ else {
             <template v-if="!draftOnly"> · {{ record.historical ? '迟到补报' : record.recoveredMs ? '已恢复' : '未恢复' }}</template></p>
           <p v-if="ackResult?.ackMs">已确认 · {{ ackResult.ackBy }} · {{ when(ackResult.ackMs) }}<br>{{ ackResult.note }}</p>
           <label>{{ draftOnly || ackResult?.ackMs ? '本地草稿 · 只读' : '处置记录' }}<textarea ref="noteBox" :value="note" @input="editNote" :readonly="sending || draftOnly || !!ackResult?.ackMs" rows="4" required autocomplete="off"
-            :aria-invalid="note.length > 300" aria-describedby="note-size"/></label>
+            :aria-invalid="note.length > 300-originLabel.length" aria-describedby="note-size"/></label>
           <div class="line draft-tools">
-            <small id="note-size" :class="{ over: note.length > 300 }">{{ note.length > 300 ? '超出 ' + (note.length - 300) + ' 字' : note.length + ' / 300 字' }}</small>
+            <p v-if="mask(note)!==note">团队可见。<button type="button" @click="note=mask(note);checked=false">遮盖联系方式</button></p>
+            <small id="note-size" :class="{ over: note.length > 300-originLabel.length }">{{ note.length > 300-originLabel.length ? '超出 ' + (note.length - 300+originLabel.length) + ' 字' : note.length + ' / '+(300-originLabel.length)+' 字 '+originLabel }}</small>
             <button type="button" :disabled="!note" @click="copyDraft">复制草稿</button>
           </div>
           <p v-if="feedback" role="status">{{ feedback }}</p>
-          <label v-if="!draftOnly && !ackResult?.ackMs" class="check"><input type="checkbox" v-model="checked" :disabled="sending || !!ackWarning || !validNote(note)" @change="feedback=''"/>已核对站点和记录。提交后无法修改，确认不会改变恢复状态。</label>
+          <label v-if="!draftOnly && !ackResult?.ackMs" class="check"><input type="checkbox" v-model="checked" :disabled="sending || !!ackWarning || !safeNote" @change="feedback=''"/>已核对站点和记录。提交后无法修改，确认不会改变恢复状态。</label>
         </div>
         <button v-if="draftOnly || ackResult?.ackMs" type="button" class="link discard" :disabled="!note" @click="discardSaved">删除本地草稿</button>
         <template v-else>
           <p v-if="ackWarning" class="ack-feedback" role="alert">{{ ackWarning }}</p>
           <p v-else-if="checked" class="ack-note">{{ note }}</p>
           <button type="button" v-if="ackWarning && !pending" class="outline" @click="recheckAlert">重新核对</button>
-          <button v-else class="solid" :disabled="!validNote(note) || !checked || pending || sending || !!ackWarning">提交确认</button>
+          <button v-else class="solid" :disabled="!safeNote || !checked || pending || sending || !!ackWarning">提交确认</button>
         </template>
       </template>
     </form>
   </dialog>
 </template>
+<style scoped>
+.onf-person{display:flex;align-items:center;gap:8px;margin:4px 0}
+.onf-person select{font-size:13px;background:#e7f5ee;color:#096954;border-radius:8px;padding:6px 8px;min-height:38px;border:0;max-width:100%}
+@media(max-height:680px){.compactAI .site-name p,.compactAI .sync small{display:none}.compactAI .station{margin:0}.compactAI .onf-person{margin:0}}
+@media(max-height:480px) and (orientation:landscape){.compactAI{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.compactAI .station{flex:1}.compactAI .sync{display:none}}
+@media(max-height:480px){
+ :global(body:has(.compactAI) main){padding-top:4px}
+ :global(body:has(.compactAI) #app>header){padding-block:2px}
+ :global(body:has(.compactAI) nav button){min-height:46px;display:flex;align-items:center;justify-content:center;gap:5px;padding:4px}
+ .compactAI{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}.compactAI .station{min-width:0;flex:1}.compactAI .sync{display:none}.compactAI .onf-person{max-width:36%}
+}
+</style>

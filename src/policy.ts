@@ -52,7 +52,7 @@ export function shortStation(name: string) {
   return chars.length > 10 ? chars.slice(0, 4).join('') + '…' + chars.slice(-5).join('') : name
 }
 
-const views = ['overview', 'alarms', 'market']
+const views = ['overview', 'alarms', 'market', 'shift']
 
 // 未指定站点时可使用默认站。无效的书签必须进入选站页，不能退回首站。
 export function stationRoute(hash: string): { station?: number | null; tab: number; date?: string } {

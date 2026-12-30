@@ -11,7 +11,7 @@ self.addEventListener('install', event => {
     cache: path.startsWith(root + 'assets/') ? 'force-cache' : 'no-cache',
     redirect: 'error'
   }))
-  event.waitUntil(caches.open(cacheName).then(store => store.addAll(requests)))
+  event.waitUntil(caches.open(cacheName).then(store => store.addAll(requests)).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
@@ -21,7 +21,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const req = event.request
   const url = new URL(req.url)
-  if (req.method !== 'GET' || req.headers.has('Authorization') || url.origin !== location.origin || url.search) return
+  if (req.method !== 'GET' || req.headers.has('Authorization') || url.origin !== location.origin || (url.search && !(url.pathname === root && url.search === '?duty=4'))) return
   const path = url.pathname === root ? root + 'index.html' : url.pathname
   if (assets.includes(path)) {
     event.respondWith(caches.open(cacheName).then(store => store.match(path)).then(hit => hit || fetch(req)))
